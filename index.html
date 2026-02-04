@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RSK Monitor - Intern</title>
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+    <style>
+        body { font-family: -apple-system, sans-serif; background: #f2f2f7; display: flex; justify-content: center; padding: 20px; }
+        .container { background: white; padding: 25px; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); width: 100%; max-width: 450px; text-align: center; }
+        .hidden { display: none; }
+        input, select { width: 100%; padding: 12px; margin: 10px 0; border: 1px solid #d1d1d6; border-radius: 10px; font-size: 16px; box-sizing: border-box; }
+        .btn { background: #007aff; color: white; border: none; padding: 15px; border-radius: 12px; width: 100%; font-weight: bold; cursor: pointer; margin-bottom: 10px; }
+        .btn-teacher { background: #5856d6; }
+        .log-container { text-align: left; background: #f9f9fb; border: 1px solid #d1d1d6; border-radius: 10px; padding: 10px; height: 300px; overflow-y: auto; font-size: 14px; }
+        .log-entry { padding: 8px; border-bottom: 1px solid #eee; }
+        .log-entry:last-child { border-bottom: none; }
+        .time { color: #8e8e93; font-size: 11px; margin-right: 8px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div id="loginSection">
+        <h1>RSK Monitor</h1>
+        <input type="text" id="schoolInput" placeholder="Schulname (z.B. RSK)" autocomplete="off">
+        <button class="btn" onclick="startApp('student')">Ich bin Schüler</button>
+        <button class="btn btn-teacher" onclick="startApp('teacher')">Ich bin Lehrer (Ansicht)</button>
+    </div>
+
+    <div id="studentApp" class="hidden">
+        <h2>Schüler-Modus</h2>
+        <p id="studentLobbyInfo"></p>
+        <input type="text" id="studentName" placeholder="Dein Vorname">
+        <select id="appSelect">
+            <option value="Start">-- App wählen --</option>
+            <option value="Mebis">Mebis</option>
+            <option value="Anton">Anton</option>
+            <option value="GoodNotes">GoodNotes</option>
+            <option value="Safari">Safari</option>
+            <option value="Koder">Koder</option>
+        </select>
+        <div id="statusField" style="margin-top:10px; color: #007aff;">Bereit</div>
+    </div>
+
+    <div id="teacherApp" class="hidden">
+        <h2>Lehrer-Live-Monitor</h2>
+        <p id="teacherLobbyInfo" style="font-weight:bold; color:#5856d6;"></p>
+        <div class="log-container" id="messageLog">
+            <div class="log-entry">Warte auf Signale...</div>
+        </div>
+        <button class="btn" style="margin-top:15px; background:#8e8e93;" onclick="location.reload()">Beenden</button>
+    </div>
+</div>
+
+<script>
+    let ntfyUrl = "";
+    let schoolId = "";
+
+    function startApp(role) {
+        schoolId = document.getElementById('schoolInput').value.trim().toUpperCase();
+        if (!schoolId) return alert("Bitte Schule eingeben!");
+        
+        ntfyUrl = "https://ntfy.sh/" + schoolId + "_LIVE_MONITOR";
+        document.getElementById('loginSection').classList.add('hidden');
+
+        if (role === 'teacher') {
+            document.getElementById('teacherApp').classList.remove('hidden');
+            document.getElementById('teacherLobbyInfo').innerText = "Schule: " + schoolId;
+            startListening();
+        } else {
+            document.getElementById('studentApp').classList.remove('hidden');
+            document.getElementById('studentLobbyInfo').innerText = "Verbunden mit: " + schoolId;
+            sendUpdate("Ein Schüler ist beigetreten");
+            setInterval(() => sendUpdate(), 60000);
+        }
+    }
+
+    // LEHRER-LOGIK: Nachrichten empfangen ohne die Seite zu verlassen
+    function startListening() {
+        const log = document.getElementById('messageLog');
+        // Wir nutzen EventSource, um Live-Daten von ntfy zu "streamen"
+        const eventSource = new EventSource(ntfyUrl + "/sse");
+
+        eventSource.onmessage = (e) => {
+            const data = JSON.parse(e.data);
+            if (data.message) {
+                const newEntry = document.createElement('div');
+                newEntry.className = 'log-entry';
+                const now = new Date().toLocaleTimeString();
+                newEntry.innerHTML = `<span class="time">${now}</span> <strong>${data.message}</strong>`;
+                log.prepend(newEntry); // Neueste Nachricht nach oben
+            }
+        };
+
+        eventSource.onerror = () => {
+            console.log("Verbindung wird neu aufgebaut...");
+        };
+    }
+
+    // SCHÜLER-LOGIK: Senden
+    function sendUpdate(msg) {
+        const name = document.getElementById('studentName').value || "Unbekannt";
+        const app = document.getElementById('appSelect').value;
+        const text = msg ? msg : (name + " nutzt: " + app);
+
+        fetch(ntfyUrl, {
+            method: 'POST',
+            body: text
+        }).then(() => {
+            document.getElementById('statusField').innerText = "Letztes Update: " + new Date().toLocaleTimeString();
+        });
+    }
+
+    document.getElementById('appSelect').onchange = () => sendUpdate();
+</script>
+</body>
+</html>
